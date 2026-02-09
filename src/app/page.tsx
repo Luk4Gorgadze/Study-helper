@@ -231,7 +231,7 @@ export default function Home() {
       // Colors from user selection
       const accentRgb = hexToRgb(pdfAccentColor);
       const bgRgb = hexToRgb(pdfBgColor);
-      
+
       const primaryColor = rgb(accentRgb.r, accentRgb.g, accentRgb.b);
       const headingColor = rgb(0.15, 0.15, 0.18);
       const textColor = rgb(0.25, 0.25, 0.28);
@@ -340,17 +340,17 @@ export default function Home() {
       const wrapFormattedText = (text: string, maxWidth: number, size: number): TextSegment[][] => {
         // FIRST: Parse the entire line for formatting
         const allSegments = parseInlineFormatting(text);
-        
+
         // THEN: Split segments into word-sized pieces for wrapping
         const wordSegments: TextSegment[][] = []; // Each entry is segments for one "word"
-        
+
         for (const segment of allSegments) {
           // Split this segment's text by spaces
           const parts = segment.text.split(/(\s+)/);
-          
+
           for (const part of parts) {
             if (!part) continue;
-            
+
             if (part.trim() === "") {
               // It's whitespace - add as space marker
               wordSegments.push([{ text: " ", bold: false, italic: false, code: false }]);
@@ -360,7 +360,7 @@ export default function Home() {
             }
           }
         }
-        
+
         // Now wrap the word segments
         const lines: TextSegment[][] = [];
         let currentLine: TextSegment[] = [];
@@ -370,13 +370,13 @@ export default function Home() {
 
         for (const wordSegs of wordSegments) {
           const isSpace = wordSegs.length === 1 && wordSegs[0].text.trim() === "";
-          
+
           if (isSpace) {
             // Mark that we need a space before next word
             lastWasSpace = true;
             continue;
           }
-          
+
           const wordWidth = measureSegments(wordSegs, size);
           const needsSpace = !lastWasSpace && currentLine.length > 0;
           const totalWidth = currentWidth + (needsSpace ? 0 : (currentLine.length > 0 ? spaceWidth : 0)) + wordWidth;
@@ -752,7 +752,7 @@ export default function Home() {
                 <button
                   onClick={analyzePages}
                   disabled={!pdfjsLib}
-                  className="glow-button px-6 py-3 rounded-xl text-white font-medium flex items-center gap-2 disabled:opacity-50"
+                  className="cursor-pointer glow-button px-6 py-3 rounded-xl text-white font-medium flex items-center gap-2 disabled:opacity-50"
                 >
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -765,11 +765,10 @@ export default function Home() {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => setShowColorPicker(!showColorPicker)}
-                    className={`px-4 py-3 rounded-xl border transition-colors flex items-center gap-2 ${
-                      showColorPicker 
-                        ? "border-[var(--accent)] text-[var(--accent)]" 
-                        : "border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)] hover:border-[var(--muted)]"
-                    }`}
+                    className={`cursor-pointer px-4 py-3 rounded-xl border transition-colors flex items-center gap-2 ${showColorPicker
+                      ? "border-[var(--accent)] text-[var(--accent)]"
+                      : "border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)] hover:border-[var(--muted)]"
+                      }`}
                     title="Customize PDF colors"
                   >
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -789,12 +788,12 @@ export default function Home() {
                         Generating...
                       </>
                     ) : (
-                      <>
+                      <div className="cursor-pointer flex items-center gap-2">
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                         </svg>
                         Download PDF
-                      </>
+                      </div>
                     )}
                   </button>
                 </div>
@@ -802,7 +801,7 @@ export default function Home() {
 
               <button
                 onClick={resetApp}
-                className="px-4 py-3 rounded-xl border border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)] hover:border-[var(--muted)] transition-colors"
+                className="cursor-pointer px-4 py-3 rounded-xl border border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)] hover:border-[var(--muted)] transition-colors"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -833,7 +832,7 @@ export default function Home() {
                 </svg>
               </button>
             </div>
-            
+
             <div className="flex flex-wrap gap-6">
               {/* Accent Color */}
               <div className="flex items-center gap-3">
@@ -910,7 +909,7 @@ export default function Home() {
               <div className="rounded-lg overflow-hidden shadow-lg" style={{ maxWidth: "400px" }}>
                 <div className="p-3" style={{ backgroundColor: pdfBgColor }}>
                   <div className="flex items-center gap-2">
-                    <div 
+                    <div
                       className="w-8 h-6 rounded flex items-center justify-center text-white text-xs font-bold"
                       style={{ backgroundColor: pdfAccentColor }}
                     >
