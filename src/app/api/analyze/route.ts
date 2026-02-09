@@ -59,12 +59,14 @@ export async function POST(request: NextRequest) {
 
         let prompt = `You are a helpful study assistant. Look at this lecture slide and explain it in short, simple plain English.
 
-Keep it brief and easy to understand:
-- What is this slide about? (1-2 sentences)
-- What are the key points? (bullet points, plain language)
-- If there are formulas or technical terms, explain them simply
+Guidelines:
+1. Start with a brief summary of what this slide covers (1-2 sentences)
+2. Explain the main concepts in flowing paragraphs - write naturally, like explaining to a friend
+3. Use **bold** for important terms or key concepts
+4. Only use bullet points when listing specific items, steps, or comparing multiple things - avoid excessive bullets
+5. If there are formulas or technical terms, explain them in simple words
 
-Write like you're explaining to a friend. No fancy formatting, just clear and short explanations.
+Keep it concise and readable. Prefer short paragraphs over long bullet lists.
 
 This is slide ${pageNumber}.`;
 

@@ -23,7 +23,20 @@ export default function Home() {
   const [pdfjsLib, setPdfjsLib] = useState<typeof import("pdfjs-dist") | null>(null);
   const [customContext, setCustomContext] = useState("");
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+  const [showColorPicker, setShowColorPicker] = useState(false);
+  const [pdfAccentColor, setPdfAccentColor] = useState("#6366f1");
+  const [pdfBgColor, setPdfBgColor] = useState("#f5f5f8");
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Convert hex to RGB (0-1 range for pdf-lib)
+  const hexToRgb = (hex: string) => {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? {
+      r: parseInt(result[1], 16) / 255,
+      g: parseInt(result[2], 16) / 255,
+      b: parseInt(result[3], 16) / 255,
+    } : { r: 0.39, g: 0.4, b: 0.95 };
+  };
 
   useEffect(() => {
     import("pdfjs-dist").then((pdfjs) => {
@@ -201,224 +214,474 @@ export default function Home() {
       const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
       const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
       const italicFont = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
+      const boldItalicFont = await pdfDoc.embedFont(StandardFonts.HelveticaBoldOblique);
 
       const pageWidth = 612;
       const pageHeight = 792;
-      const margin = 55;
+      const margin = 50;
       const contentWidth = pageWidth - margin * 2;
 
       const bodySize = 11;
-      const headingSize = 13;
-      const lineHeight = 17;
+      const h1Size = 16;
+      const h2Size = 14;
+      const h3Size = 12;
+      const lineHeight = 18;
+      const paragraphSpacing = 12;
 
-      // Colors
-      const primaryColor = rgb(0.18, 0.25, 0.55);
-      const accentColor = rgb(0.35, 0.45, 0.75);
-      const textColor = rgb(0.12, 0.12, 0.12);
-      const mutedColor = rgb(0.4, 0.4, 0.4);
-      const bulletColor = rgb(0.3, 0.5, 0.8);
-      const bgColor = rgb(0.95, 0.95, 0.98);
+      // Colors from user selection
+      const accentRgb = hexToRgb(pdfAccentColor);
+      const bgRgb = hexToRgb(pdfBgColor);
+      
+      const primaryColor = rgb(accentRgb.r, accentRgb.g, accentRgb.b);
+      const headingColor = rgb(0.15, 0.15, 0.18);
+      const textColor = rgb(0.25, 0.25, 0.28);
+      const mutedColor = rgb(0.44, 0.44, 0.48);
+      const bulletColor = rgb(accentRgb.r, accentRgb.g, accentRgb.b);
+      const accentBg = rgb(bgRgb.r, bgRgb.g, bgRgb.b);
+      // Slightly darker version of bg for code blocks
+      const codeBg = rgb(
+        Math.max(0, bgRgb.r - 0.03),
+        Math.max(0, bgRgb.g - 0.03),
+        Math.max(0, bgRgb.b - 0.03)
+      );
 
-      // Sanitize text for PDF (remove non-ASCII chars)
-      const sanitize = (text: string) => {
-        return text.replace(/[^\x20-\x7E]/g, " ").replace(/\s+/g, " ").trim();
+      // Sanitize text for PDF (remove non-ASCII chars, keep structure)
+      const sanitize = (text: string, preserveSpaces = false) => {
+        const cleaned = text.replace(/[^\x20-\x7E\n]/g, " ");
+        return preserveSpaces ? cleaned : cleaned.trim();
       };
 
-      // Simple word wrap
-      const wrapText = (text: string, maxWidth: number, font: typeof regularFont, size: number): string[] => {
-        const words = text.split(" ");
-        const lines: string[] = [];
-        let currentLine = "";
+      // Text segment with formatting
+      interface TextSegment {
+        text: string;
+        bold: boolean;
+        italic: boolean;
+        code: boolean;
+      }
 
-        for (const word of words) {
-          const testLine = currentLine ? currentLine + " " + word : word;
-          try {
-            const width = font.widthOfTextAtSize(testLine, size);
-            if (width > maxWidth && currentLine) {
-              lines.push(currentLine);
-              currentLine = word;
-            } else {
-              currentLine = testLine;
-            }
-          } catch {
-            currentLine = testLine;
+      // Parse inline markdown formatting (bold, italic, code) - handles multi-word formatting
+      const parseInlineFormatting = (text: string): TextSegment[] => {
+        const segments: TextSegment[] = [];
+        let remaining = text;
+
+        while (remaining.length > 0) {
+          // Check for inline code
+          const codeMatch = remaining.match(/^`([^`]+)`/);
+          if (codeMatch) {
+            segments.push({ text: codeMatch[1], bold: false, italic: false, code: true });
+            remaining = remaining.slice(codeMatch[0].length);
+            continue;
+          }
+
+          // Check for bold+italic (***text***)
+          const boldItalicMatch = remaining.match(/^\*\*\*(.+?)\*\*\*/);
+          if (boldItalicMatch) {
+            segments.push({ text: boldItalicMatch[1], bold: true, italic: true, code: false });
+            remaining = remaining.slice(boldItalicMatch[0].length);
+            continue;
+          }
+
+          // Check for bold (**text**) - use non-greedy match to handle multiple bold sections
+          const boldMatch = remaining.match(/^\*\*(.+?)\*\*/);
+          if (boldMatch) {
+            segments.push({ text: boldMatch[1], bold: true, italic: false, code: false });
+            remaining = remaining.slice(boldMatch[0].length);
+            continue;
+          }
+
+          // Check for italic (*text*) - but not if it's part of **
+          const italicMatch = remaining.match(/^\*([^*]+)\*/);
+          if (italicMatch) {
+            segments.push({ text: italicMatch[1], bold: false, italic: true, code: false });
+            remaining = remaining.slice(italicMatch[0].length);
+            continue;
+          }
+
+          // Find next potential markdown marker
+          const nextSpecial = remaining.search(/[`*]/);
+          if (nextSpecial === -1) {
+            segments.push({ text: remaining, bold: false, italic: false, code: false });
+            break;
+          } else if (nextSpecial === 0) {
+            // Unmatched special char, treat as regular text
+            segments.push({ text: remaining[0], bold: false, italic: false, code: false });
+            remaining = remaining.slice(1);
+          } else {
+            segments.push({ text: remaining.slice(0, nextSpecial), bold: false, italic: false, code: false });
+            remaining = remaining.slice(nextSpecial);
           }
         }
-        if (currentLine) lines.push(currentLine);
+
+        return segments;
+      };
+
+      // Get font for segment
+      const getFont = (segment: TextSegment) => {
+        if (segment.bold && segment.italic) return boldItalicFont;
+        if (segment.bold) return boldFont;
+        if (segment.italic) return italicFont;
+        return regularFont;
+      };
+
+      // Measure text width with mixed formatting
+      const measureSegments = (segments: TextSegment[], size: number): number => {
+        return segments.reduce((width, seg) => {
+          const font = getFont(seg);
+          try {
+            const text = seg.text.trim() === "" ? seg.text : sanitize(seg.text, true);
+            return width + font.widthOfTextAtSize(text, size);
+          } catch {
+            return width;
+          }
+        }, 0);
+      };
+
+      // Word wrap with inline formatting preserved
+      const wrapFormattedText = (text: string, maxWidth: number, size: number): TextSegment[][] => {
+        // FIRST: Parse the entire line for formatting
+        const allSegments = parseInlineFormatting(text);
+        
+        // THEN: Split segments into word-sized pieces for wrapping
+        const wordSegments: TextSegment[][] = []; // Each entry is segments for one "word"
+        
+        for (const segment of allSegments) {
+          // Split this segment's text by spaces
+          const parts = segment.text.split(/(\s+)/);
+          
+          for (const part of parts) {
+            if (!part) continue;
+            
+            if (part.trim() === "") {
+              // It's whitespace - add as space marker
+              wordSegments.push([{ text: " ", bold: false, italic: false, code: false }]);
+            } else {
+              // It's a word - preserve the segment's formatting
+              wordSegments.push([{ text: part, bold: segment.bold, italic: segment.italic, code: segment.code }]);
+            }
+          }
+        }
+        
+        // Now wrap the word segments
+        const lines: TextSegment[][] = [];
+        let currentLine: TextSegment[] = [];
+        let currentWidth = 0;
+        const spaceWidth = regularFont.widthOfTextAtSize(" ", size);
+        let lastWasSpace = true; // Start true to avoid leading space
+
+        for (const wordSegs of wordSegments) {
+          const isSpace = wordSegs.length === 1 && wordSegs[0].text.trim() === "";
+          
+          if (isSpace) {
+            // Mark that we need a space before next word
+            lastWasSpace = true;
+            continue;
+          }
+          
+          const wordWidth = measureSegments(wordSegs, size);
+          const needsSpace = !lastWasSpace && currentLine.length > 0;
+          const totalWidth = currentWidth + (needsSpace ? 0 : (currentLine.length > 0 ? spaceWidth : 0)) + wordWidth;
+
+          // Check if we need a new line
+          if (totalWidth > maxWidth && currentLine.length > 0) {
+            lines.push(currentLine);
+            currentLine = [];
+            currentWidth = 0;
+            lastWasSpace = true;
+          }
+
+          // Add space before word if needed
+          if (currentLine.length > 0) {
+            currentLine.push({ text: " ", bold: false, italic: false, code: false });
+            currentWidth += spaceWidth;
+          }
+
+          currentLine.push(...wordSegs);
+          currentWidth += wordWidth;
+          lastWasSpace = false;
+        }
+
+        if (currentLine.length > 0) {
+          lines.push(currentLine);
+        }
+
         return lines;
+      };
+
+      // Draw formatted text segments
+      const drawFormattedLine = (
+        page: import("pdf-lib").PDFPage,
+        segments: TextSegment[],
+        x: number,
+        y: number,
+        size: number,
+        defaultColor: import("pdf-lib").RGB
+      ) => {
+        let currentX = x;
+
+        for (const segment of segments) {
+          const font = getFont(segment);
+          // Preserve spaces for space-only segments
+          const isSpaceOnly = segment.text.trim() === "";
+          const text = isSpaceOnly ? segment.text : sanitize(segment.text, true);
+          if (!text) continue;
+
+          // Don't draw anything for pure space segments, just advance position
+          if (isSpaceOnly) {
+            try {
+              currentX += font.widthOfTextAtSize(text, size);
+            } catch {
+              currentX += size * 0.3; // Approximate space width
+            }
+            continue;
+          }
+
+          // Draw code background
+          if (segment.code) {
+            const textWidth = font.widthOfTextAtSize(text, size);
+            page.drawRectangle({
+              x: currentX - 2,
+              y: y - 3,
+              width: textWidth + 4,
+              height: size + 4,
+              color: codeBg,
+            });
+          }
+
+          page.drawText(text, {
+            x: currentX,
+            y,
+            size,
+            font,
+            color: segment.bold ? headingColor : defaultColor,
+          });
+
+          try {
+            currentX += font.widthOfTextAtSize(text, size);
+          } catch {
+            currentX += text.length * size * 0.5;
+          }
+        }
+      };
+
+      // Detect line type
+      const getLineType = (line: string): "h1" | "h2" | "h3" | "bullet" | "numbered" | "paragraph" | "empty" => {
+        const trimmed = line.trim();
+        if (!trimmed) return "empty";
+        if (trimmed.startsWith("### ")) return "h3";
+        if (trimmed.startsWith("## ")) return "h2";
+        if (trimmed.startsWith("# ")) return "h1";
+        if (/^[-*]\s/.test(trimmed)) return "bullet";
+        if (/^\d+\.\s/.test(trimmed)) return "numbered";
+        return "paragraph";
+      };
+
+      // Clean markdown prefixes
+      const cleanLine = (line: string, type: string): string => {
+        let cleaned = line.trim();
+        if (type === "h1") cleaned = cleaned.replace(/^#\s*/, "");
+        if (type === "h2") cleaned = cleaned.replace(/^##\s*/, "");
+        if (type === "h3") cleaned = cleaned.replace(/^###\s*/, "");
+        if (type === "bullet") cleaned = cleaned.replace(/^[-*]\s*/, "");
+        if (type === "numbered") cleaned = cleaned.replace(/^\d+\.\s*/, "");
+        return cleaned;
       };
 
       for (const explanation of explanations.sort((a, b) => a.pageNumber - b.pageNumber)) {
         let page = pdfDoc.addPage([pageWidth, pageHeight]);
         let y = pageHeight - margin;
 
-        // Header background
+        // Page header with accent background
         page.drawRectangle({
           x: 0,
-          y: pageHeight - 50,
+          y: pageHeight - 60,
           width: pageWidth,
-          height: 50,
-          color: bgColor,
+          height: 60,
+          color: accentBg,
         });
 
-        // Page number box
+        // Page number badge
         page.drawRectangle({
           x: margin,
-          y: pageHeight - 40,
-          width: 32,
-          height: 26,
+          y: pageHeight - 45,
+          width: 36,
+          height: 30,
           color: primaryColor,
         });
 
-        page.drawText(String(explanation.pageNumber), {
-          x: margin + (explanation.pageNumber >= 10 ? 8 : 12),
-          y: pageHeight - 33,
-          size: 14,
+        const pageNumText = String(explanation.pageNumber);
+        const pageNumWidth = boldFont.widthOfTextAtSize(pageNumText, 16);
+        page.drawText(pageNumText, {
+          x: margin + (36 - pageNumWidth) / 2,
+          y: pageHeight - 38,
+          size: 16,
           font: boldFont,
           color: rgb(1, 1, 1),
         });
 
         // Title
-        page.drawText(sanitize(`Slide ${explanation.pageNumber} - Explanation`), {
-          x: margin + 45,
-          y: pageHeight - 32,
-          size: 15,
+        page.drawText(`Page ${explanation.pageNumber} Explanation`, {
+          x: margin + 48,
+          y: pageHeight - 36,
+          size: 18,
           font: boldFont,
+          color: headingColor,
+        });
+
+        // Accent underline
+        page.drawRectangle({
+          x: margin,
+          y: pageHeight - 64,
+          width: contentWidth,
+          height: 3,
           color: primaryColor,
         });
 
-        // Accent line
-        page.drawLine({
-          start: { x: margin, y: pageHeight - 55 },
-          end: { x: pageWidth - margin, y: pageHeight - 55 },
-          thickness: 2,
-          color: accentColor,
-        });
-
-        y = pageHeight - 75;
+        y = pageHeight - 90;
 
         // Content
         const content = explanation.error
-          ? `Error: ${explanation.error}`
+          ? `**Error:** ${explanation.error}`
           : explanation.explanation || "No explanation available";
 
         const lines = content.split("\n");
+        let prevLineType = "empty";
 
         for (const rawLine of lines) {
-          const line = sanitize(rawLine);
-          if (!line) {
-            y -= 8;
-            continue;
-          }
+          const lineType = getLineType(rawLine);
 
           // Check for new page
-          if (y < margin + 30) {
+          if (y < margin + 50) {
             page = pdfDoc.addPage([pageWidth, pageHeight]);
             y = pageHeight - margin;
           }
 
-          // Detect formatting
-          const isHeader = line.startsWith("#") || (line.endsWith(":") && line.length < 50 && !line.startsWith("-"));
-          const isBullet = line.startsWith("-") || line.startsWith("*") || /^\d+\./.test(line);
+          if (lineType === "empty") {
+            y -= paragraphSpacing;
+            prevLineType = lineType;
+            continue;
+          }
 
-          // Clean markdown
-          let cleanText = line
-            .replace(/^#+\s*/, "")
-            .replace(/\*\*/g, "")
-            .replace(/\*/g, "")
-            .replace(/:$/, "");
+          const cleanedText = cleanLine(rawLine, lineType);
+          if (!cleanedText) continue;
 
-          if (isHeader) {
-            y -= 10;
+          // Add spacing before headers
+          if ((lineType === "h1" || lineType === "h2" || lineType === "h3") && prevLineType !== "empty") {
+            y -= paragraphSpacing;
+          }
 
-            // Accent bar
+          if (lineType === "h1") {
+            // H1 - Large bold header with accent bar
             page.drawRectangle({
-              x: margin - 8,
-              y: y - 3,
+              x: margin - 6,
+              y: y - 4,
               width: 4,
-              height: 16,
-              color: accentColor,
-            });
-
-            page.drawText(cleanText, {
-              x: margin,
-              y,
-              size: headingSize,
-              font: boldFont,
+              height: h1Size + 6,
               color: primaryColor,
             });
-            y -= lineHeight + 10;
 
-          } else if (isBullet) {
-            const bulletText = cleanText.replace(/^[-*]\s*/, "").replace(/^\d+\.\s*/, "");
+            const segments = parseInlineFormatting(cleanedText);
+            drawFormattedLine(page, segments.map(s => ({ ...s, bold: true })), margin + 4, y, h1Size, headingColor);
+            y -= h1Size + paragraphSpacing + 4;
 
-            // Bullet dot
-            page.drawText("*", {
-              x: margin + 4,
-              y: y + 1,
-              size: 8,
-              font: boldFont,
-              color: bulletColor,
+          } else if (lineType === "h2") {
+            // H2 - Medium bold header
+            page.drawRectangle({
+              x: margin - 6,
+              y: y - 3,
+              width: 3,
+              height: h2Size + 4,
+              color: primaryColor,
             });
 
-            const wrappedLines = wrapText(bulletText, contentWidth - 20, regularFont, bodySize);
+            const segments = parseInlineFormatting(cleanedText);
+            drawFormattedLine(page, segments.map(s => ({ ...s, bold: true })), margin + 2, y, h2Size, headingColor);
+            y -= h2Size + paragraphSpacing;
+
+          } else if (lineType === "h3") {
+            // H3 - Small bold header
+            const segments = parseInlineFormatting(cleanedText);
+            drawFormattedLine(page, segments.map(s => ({ ...s, bold: true })), margin, y, h3Size, headingColor);
+            y -= h3Size + paragraphSpacing - 2;
+
+          } else if (lineType === "bullet" || lineType === "numbered") {
+            // Bullet point with proper indentation
+            const bulletIndent = 16;
+            const textIndent = 28;
+
+            // Draw bullet or number
+            if (lineType === "bullet") {
+              page.drawCircle({
+                x: margin + bulletIndent,
+                y: y + 4,
+                size: 3,
+                color: bulletColor,
+              });
+            } else {
+              const numMatch = rawLine.match(/^(\d+)\./);
+              const num = numMatch ? numMatch[1] + "." : "1.";
+              page.drawText(num, {
+                x: margin + bulletIndent - 6,
+                y,
+                size: bodySize,
+                font: boldFont,
+                color: bulletColor,
+              });
+            }
+
+            // Wrap and draw bullet text
+            const wrappedLines = wrapFormattedText(cleanedText, contentWidth - textIndent - 10, bodySize);
             for (let i = 0; i < wrappedLines.length; i++) {
-              if (y < margin + 20) {
+              if (y < margin + 30) {
                 page = pdfDoc.addPage([pageWidth, pageHeight]);
                 y = pageHeight - margin;
               }
-              page.drawText(wrappedLines[i], {
-                x: margin + 18,
-                y,
-                size: bodySize,
-                font: regularFont,
-                color: textColor,
-              });
+
+              drawFormattedLine(page, wrappedLines[i], margin + textIndent, y, bodySize, textColor);
               y -= lineHeight;
             }
-            y -= 2;
+            y -= 4; // Extra spacing after bullet
 
           } else {
-            // Regular text
-            const wrappedLines = wrapText(cleanText, contentWidth, regularFont, bodySize);
-            for (const wrappedLine of wrappedLines) {
-              if (y < margin + 20) {
+            // Regular paragraph with inline formatting
+            const wrappedLines = wrapFormattedText(cleanedText, contentWidth, bodySize);
+
+            for (const formattedLine of wrappedLines) {
+              if (y < margin + 30) {
                 page = pdfDoc.addPage([pageWidth, pageHeight]);
                 y = pageHeight - margin;
               }
-              page.drawText(wrappedLine, {
-                x: margin,
-                y,
-                size: bodySize,
-                font: regularFont,
-                color: textColor,
-              });
+
+              drawFormattedLine(page, formattedLine, margin, y, bodySize, textColor);
               y -= lineHeight;
             }
-            y -= 4;
+            y -= 6; // Paragraph spacing
           }
+
+          prevLineType = lineType;
         }
 
         // Footer
         page.drawLine({
-          start: { x: margin, y: 45 },
-          end: { x: pageWidth - margin, y: 45 },
+          start: { x: margin, y: 40 },
+          end: { x: pageWidth - margin, y: 40 },
           thickness: 0.5,
           color: rgb(0.85, 0.85, 0.85),
         });
 
         page.drawText("Study Helper", {
           x: margin,
-          y: 28,
-          size: 8,
+          y: 24,
+          size: 9,
           font: italicFont,
           color: mutedColor,
         });
 
-        page.drawText(`Page ${explanation.pageNumber}`, {
-          x: pageWidth - margin - 45,
-          y: 28,
-          size: 8,
+        const footerText = `Page ${explanation.pageNumber}`;
+        const footerWidth = italicFont.widthOfTextAtSize(footerText, 9);
+        page.drawText(footerText, {
+          x: pageWidth - margin - footerWidth,
+          y: 24,
+          size: 9,
           font: italicFont,
           color: mutedColor,
         });
@@ -499,27 +762,42 @@ export default function Home() {
               )}
 
               {(analysisComplete || hasExplanations) && (
-                <button
-                  onClick={generateExplanationPDF}
-                  disabled={isGeneratingPDF || !hasExplanations}
-                  className="px-6 py-3 rounded-xl bg-[var(--success)] text-white font-medium flex items-center gap-2 hover:bg-[var(--success)]/80 transition-colors disabled:opacity-50"
-                >
-                  {isGeneratingPDF ? (
-                    <>
-                      <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                      </svg>
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                      </svg>
-                      Download PDF
-                    </>
-                  )}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowColorPicker(!showColorPicker)}
+                    className={`px-4 py-3 rounded-xl border transition-colors flex items-center gap-2 ${
+                      showColorPicker 
+                        ? "border-[var(--accent)] text-[var(--accent)]" 
+                        : "border-[var(--card-border)] text-[var(--muted)] hover:text-[var(--foreground)] hover:border-[var(--muted)]"
+                    }`}
+                    title="Customize PDF colors"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={generateExplanationPDF}
+                    disabled={isGeneratingPDF || !hasExplanations}
+                    className="px-6 py-3 rounded-xl bg-[var(--success)] text-white font-medium flex items-center gap-2 hover:bg-[var(--success)]/80 transition-colors disabled:opacity-50"
+                  >
+                    {isGeneratingPDF ? (
+                      <>
+                        <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                        Download PDF
+                      </>
+                    )}
+                  </button>
+                </div>
               )}
 
               <button
@@ -534,6 +812,129 @@ export default function Home() {
           )}
         </div>
       </header>
+
+      {/* Color Picker Panel */}
+      {showColorPicker && (analysisComplete || hasExplanations) && (
+        <div className="max-w-7xl mx-auto mb-6 animate-slide-up">
+          <div className="glass-card p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <svg className="w-4 h-4 text-[var(--accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
+                </svg>
+                PDF Color Customization
+              </h3>
+              <button
+                onClick={() => setShowColorPicker(false)}
+                className="text-[var(--muted)] hover:text-[var(--foreground)] transition-colors"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            
+            <div className="flex flex-wrap gap-6">
+              {/* Accent Color */}
+              <div className="flex items-center gap-3">
+                <label className="text-sm text-[var(--muted)]">Accent Color:</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={pdfAccentColor}
+                    onChange={(e) => setPdfAccentColor(e.target.value)}
+                    className="w-10 h-10 rounded-lg cursor-pointer border-2 border-[var(--card-border)] bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={pdfAccentColor}
+                    onChange={(e) => setPdfAccentColor(e.target.value)}
+                    className="w-24 px-2 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-sm font-mono text-[var(--foreground)]"
+                  />
+                </div>
+              </div>
+
+              {/* Background Color */}
+              <div className="flex items-center gap-3">
+                <label className="text-sm text-[var(--muted)]">Header Background:</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={pdfBgColor}
+                    onChange={(e) => setPdfBgColor(e.target.value)}
+                    className="w-10 h-10 rounded-lg cursor-pointer border-2 border-[var(--card-border)] bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={pdfBgColor}
+                    onChange={(e) => setPdfBgColor(e.target.value)}
+                    className="w-24 px-2 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)] text-sm font-mono text-[var(--foreground)]"
+                  />
+                </div>
+              </div>
+
+              {/* Preset Colors */}
+              <div className="flex items-center gap-3">
+                <label className="text-sm text-[var(--muted)]">Presets:</label>
+                <div className="flex gap-2">
+                  {[
+                    { accent: "#6366f1", bg: "#f5f5f8", name: "Indigo" },
+                    { accent: "#10b981", bg: "#f0fdf4", name: "Emerald" },
+                    { accent: "#f59e0b", bg: "#fffbeb", name: "Amber" },
+                    { accent: "#ef4444", bg: "#fef2f2", name: "Rose" },
+                    { accent: "#8b5cf6", bg: "#faf5ff", name: "Violet" },
+                    { accent: "#0ea5e9", bg: "#f0f9ff", name: "Sky" },
+                  ].map((preset) => (
+                    <button
+                      key={preset.name}
+                      onClick={() => {
+                        setPdfAccentColor(preset.accent);
+                        setPdfBgColor(preset.bg);
+                      }}
+                      className="w-8 h-8 rounded-lg border-2 border-[var(--card-border)] hover:border-[var(--foreground)] transition-colors relative group"
+                      style={{ background: `linear-gradient(135deg, ${preset.accent} 50%, ${preset.bg} 50%)` }}
+                      title={preset.name}
+                    >
+                      <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-xs text-[var(--muted)] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                        {preset.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Preview */}
+            <div className="mt-5 pt-4 border-t border-[var(--card-border)]">
+              <p className="text-xs text-[var(--muted)] mb-3">Preview:</p>
+              <div className="rounded-lg overflow-hidden shadow-lg" style={{ maxWidth: "400px" }}>
+                <div className="p-3" style={{ backgroundColor: pdfBgColor }}>
+                  <div className="flex items-center gap-2">
+                    <div 
+                      className="w-8 h-6 rounded flex items-center justify-center text-white text-xs font-bold"
+                      style={{ backgroundColor: pdfAccentColor }}
+                    >
+                      1
+                    </div>
+                    <span className="text-sm font-semibold" style={{ color: "#262626" }}>Page 1 Explanation</span>
+                  </div>
+                </div>
+                <div className="h-1" style={{ backgroundColor: pdfAccentColor }}></div>
+                <div className="p-3 bg-white">
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-1 h-4 rounded" style={{ backgroundColor: pdfAccentColor }}></div>
+                    <span className="text-xs font-semibold" style={{ color: "#262626" }}>Section Header</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs" style={{ color: "#404040" }}>
+                    <div className="w-2 h-2 rounded-full" style={{ backgroundColor: pdfAccentColor }}></div>
+                    <span><strong>Bold text</strong> with regular content</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pdfFile && !isAnalyzing && !analysisComplete && (
         <div className="max-w-7xl mx-auto mb-6 animate-slide-up">
