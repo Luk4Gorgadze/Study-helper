@@ -1,36 +1,85 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Study Helper - AI-Powered PDF Slide Analyzer
+
+A Next.js web application that uses Google's Gemini AI to analyze PDF lecture slides and generate detailed explanations for each page.
+
+## Features
+
+- 📄 **PDF Upload**: Drag and drop or click to upload your PDF lecture materials
+- 🤖 **AI Analysis**: Uses Gemini 2.0 Flash to analyze each slide and generate comprehensive explanations
+- 👀 **Split View**: Side-by-side view of source material and AI-generated explanations
+- 🔄 **Synchronized Scrolling**: Both panels scroll together for easy comparison
+- 📥 **Export PDF**: Download all explanations as a PDF with 1:1 page mapping
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
 
+- Node.js 18+ 
+- pnpm (recommended) or npm
+- Google Gemini API key
+
+### Installation
+
+1. Install dependencies:
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. Set up your environment variables:
+```bash
+# Create .env.local file
+echo "GEMINI_API_KEY=your_api_key_here" > .env.local
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+3. Get your Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+4. Run the development server:
+```bash
+pnpm dev
+```
 
-## Learn More
+5. Open [http://localhost:3000](http://localhost:3000) in your browser
 
-To learn more about Next.js, take a look at the following resources:
+## Usage
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. **Upload PDF**: Drag and drop your lecture slides or click to browse
+2. **Start Analysis**: Click "Analyze All Pages" to begin AI analysis
+3. **Review**: View source slides on the left, explanations on the right
+4. **Download**: Once complete, click "Download Explanations PDF" to save
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Tech Stack
 
-## Deploy on Vercel
+- **Framework**: Next.js 15 with App Router
+- **Language**: TypeScript
+- **Styling**: Tailwind CSS 4
+- **AI**: Google Gemini 2.0 Flash
+- **PDF Viewing**: react-pdf + pdfjs-dist
+- **PDF Generation**: pdf-lib
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project Structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/
+├── app/
+│   ├── api/
+│   │   └── analyze/
+│   │       └── route.ts    # Gemini API integration
+│   ├── globals.css         # Global styles
+│   ├── layout.tsx          # Root layout
+│   └── page.tsx            # Main page with state management
+├── components/
+│   ├── PDFUploader.tsx     # File upload component
+│   └── SplitPDFViewer.tsx  # Split view with sync scroll
+└── types/
+    └── index.ts            # TypeScript types
+```
+
+## Environment Variables
+
+| Variable | Description |
+|----------|-------------|
+| `GEMINI_API_KEY` | Your Google Gemini API key |
+
+## License
+
+MIT
